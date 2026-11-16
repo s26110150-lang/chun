@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>雲端心電感應 | 多人默契遊戲</title>
+  
+  <!-- 引入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Tailwind 自訂色系與極簡設定 -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            macaron: {
+              blue: '#BDE0FE',     /* 馬卡龍藍主色 */
+              light: '#EAF4F4',    /* 極簡淺背景 */
+              dark: '#8ECAE6',     /* 按鈕懸停色 */
+              text: '#335C67'      /* 深色文字 */
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- 3D 翻牌動畫 CSS -->
+  <style>
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+    
+    .flip-card {
+      perspective: 1000px;
+      width: 100%;
+      height: 120px;
+    }
+    .flip-card-inner {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      transition: transform 0.6s cubic-bezier(0.4, 0.2, 0.2, 1);
+      transform-style: preserve-3d;
+    }
+    /* 當加上 revealed class 時觸發翻轉 */
+    .flip-card.revealed .flip-card-inner {
+      transform: rotateY(180deg);
+    }
+    .flip-card-front, .flip-card-back {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      -webkit-backface-visibility: hidden;
+      backface-visibility: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 0.75rem;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+    }
+    .flip-card-front {
+      background-color: #fff;
+      border: 2px dashed #BDE0FE;
+      color: #8ECAE6;
+      font-weight: bold;
+      font-size: 1.25rem;
+    }
+    .flip-card-back {
+      background-color: #BDE0FE;
+      color: #335C67;
+      transform: rotateY(180deg);
+      font-size: 1.5rem;
+      font-weight: bold;
+    }
+    
+    /* 隱藏元素用 */
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body class="bg-macaron-light text-macaron-text min-h-screen flex flex-col items-center py-10">
+
+  <!-- 標題區塊 (連點兩下標題可喚出隱藏房主控制台) -->
+  <div class="text-center mb-8 select-none">
+    <h1 id="main-title" class="text-4xl font-bold text-macaron-text cursor-pointer transition transform hover:scale-105" ondblclick="toggleHostPanel()">
+      ☁️ 雲端心電感應
+    </h1>
+    <p class="mt-2 text-sm opacity-70">連點標題兩下可開啟/關閉房主控制台</p>
+  </div>
+
+  <!-- ================= 登入與房間分流區塊 ================= -->
+  <div id="login-section" class="bg-white p-8 rounded-2xl shadow-sm w-11/12 max-w-md">
+    <h2 class="text-xl font-semibold mb-6 text-center border-b pb-2">加入遊戲</h2>
+    
+    <div class="space-y-4">
+      <div>
+        <label class="block text-sm font-medium mb-1">您的暱稱</label>
+        <input type="text" id="player-name" placeholder="請輸入名字..." class="w-full px-4 py-2 border border-macaron-blue rounded-lg focus:outline-none focus:ring-2 focus:ring-macaron-dark bg-transparent">
+      </div>
+      <div>
+        <label class="block text-sm font-medium mb-1">房間代碼</label>
+        <input type="text" id="room-code" placeholder="請輸入房號..." class="w-full px-4 py-2 border border-macaron-blue rounded-lg focus:outline-none focus:ring-2 focus:ring-macaron-dark bg-transparent">
+      </div>
+      
+      <div class="pt-4 flex gap-4">
+        <button onclick="joinRoom()" class="flex-1 bg-macaron-blue text-macaron-text font-bold py-2 px-4 rounded-lg hover:bg-macaron-dark hover:text-white transition">
+          加入房間
+        </button>
+        <button onclick="createRoom()" class="flex-1 bg-white border-2 border-macaron-blue text-macaron-dark font-bold py-2 px-4 rounded-lg hover:bg-macaron-light transition">
+          創建新房
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 遊戲主要畫面區塊 ================= -->
+  <div id="game-section" class="w-11/12 max-w-4xl hidden flex-col items-center">
+    
+    <div class="w-full flex justify-between items-center bg-white px-6 py-3 rounded-full shadow-sm mb-6">
+      <span class="font-bold">房號: <span id="display-room" class="text-macaron-dark"></span></span>
+      <span class="font-bold">玩家: <span id="display-name" class="text-macaron-dark"></span></span>
+    </div>
+
+    <!-- 遊戲狀態顯示區 -->
+    <div class="w-full bg-white p-8 rounded-2xl shadow-sm text-center mb-6">
+      <h3 id="question-display" class="text-2xl font-bold mb-4 min-h-[2rem]">等待房主出題中...</h3>
+      
+      <!-- 玩家填答區 -->
+      <div id="answer-section" class="hidden mt-6 max-w-md mx-auto">
+        <input type="text" id="player-answer" placeholder="輸入你的答案..." class="w-full px-4 py-3 border-2 border-macaron-blue rounded-lg focus:outline-none focus:ring-2 focus:ring-macaron-dark text-center text-lg mb-4">
+        <button onclick="submitAnswer()" id="submit-btn" class="w-full bg-macaron-blue text-macaron-text font-bold py-3 px-4 rounded-lg hover:bg-macaron-dark hover:text-white transition">
+          送出答案
+        </button>
+      </div>
+      <p id="wait-message" class="hidden text-macaron-dark font-medium mt-4">已送出！等待其他玩家與開牌...</p>
+    </div>
+
+    <!-- 玩家卡片展示區 (3D 翻牌) -->
+    <div id="cards-container" class="w-full grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+      <!-- 卡片由 JS 動態生成 -->
+    </div>
+  </div>
+
+  <!-- ================= 隱藏的房主控制台 ================= -->
+  <div id="host-panel" class="hidden fixed bottom-5 right-5 bg-white p-6 rounded-2xl shadow-lg border-2 border-macaron-dark w-80 z-50">
+    <div class="flex justify-between items-center mb-4">
+      <h3 class="font-bold text-lg">👑 房主控制台</h3>
+      <button onclick="toggleHostPanel()" class="text-gray-400 hover:text-gray-700">✖</button>
+    </div>
+    
+    <div class="space-y-3">
+      <input type="text" id="host-question" placeholder="設定題目..." class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-macaron-dark">
+      
+      <button onclick="hostAction('set_question')" class="w-full bg-macaron-blue text-macaron-text py-2 rounded-md hover:bg-macaron-dark hover:text-white transition font-bold">
+        發布題目
+      </button>
+      <button onclick="hostAction('reveal')" class="w-full bg-[#FFB5A7] text-white py-2 rounded-md hover:bg-[#FCD5CE] transition font-bold">
+        全網頁同步開牌
+      </button>
+      <button onclick="hostAction('reset')" class="w-full bg-gray-200 text-gray-700 py-2 rounded-md hover:bg-gray-300 transition font-bold">
+        重置遊戲 (下一輪)
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // --- GAS 串接設定 ---
+    const SHEET_NAME = 'TelepathyData'; //[cite: 1]
+    const GAS_API_URL = "https://script.google.com/macros/s/AKfycbybCZs6pn5OOwOamb94ykDuaO61TyR1nRjESoLwxz6NuNXIEBzz8662R5D_0OaX7g89yA/exec";
+    
+    // --- 全域變數 ---
+    let currentRoom = "";
+    let playerName = "";
+    let pollingInterval = null;
+    let localStatus = "";
+    let localAnswers = {};
+
+    // --- 介面切換邏輯 ---
+    function joinRoom() {
+      const name = document.getElementById('player-name').value.trim();
+      const room = document.getElementById('room-code').value.trim();
+      
+      if (!name || !room) {
+        alert("請輸入暱稱與房間代碼！");
+        return;
+      }
+      
+      playerName = name;
+      currentRoom = room;
+      
+      document.getElementById('display-room').innerText = currentRoom;
+      document.getElementById('display-name').innerText = playerName;
+      
+      document.getElementById('login-section').classList.add('hidden');
+      document.getElementById('game-section').classList.remove('hidden');
+      document.getElementById('game-section').classList.add('flex');
+      
+      // 啟動輪詢 (Polling) 機制
+      startPolling();
+    }
+
+    function createRoom() {
+      // 隨機產生 4 位數房號
+      const randomRoom = Math.floor(1000 + Math.random() * 9000).toString();
+      document.getElementById('room-code').value = randomRoom;
+      alert(`已產生新房號：${randomRoom}，請點擊加入房間。`);
+    }
+
+    function toggleHostPanel() {
+      const panel = document.getElementById('host-panel');
+      panel.classList.toggle('hidden');
+    }
+
+    // --- API 請求邏輯 ---
+    // 使用 Polling 定期去 GAS 抓資料 (GET)[cite: 1]
+    function startPolling() {
+      fetchGameState(); // 立即執行一次
+      pollingInterval = setInterval(fetchGameState, 2500); // 每 2.5 秒輪詢一次
+    }
+
+    async function fetchGameState() {
+      try {
+        const response = await fetch(`${GAS_API_URL}?room=${currentRoom}`);
+        const data = await response.json();
+        updateUI(data);
+      } catch (error) {
+        console.error("抓取資料失敗:", error);
+      }
+    }
+
+    // 更新前端介面狀態[cite: 1]
+    function updateUI(data) {
+      const { status, question, answers } = data;
+      
+      // 更新題目顯示
+      const qDisplay = document.getElementById('question-display');
+      if (status === 'setup') {
+        qDisplay.innerText = "等待房主出題中...";
+      } else {
+        qDisplay.innerText = `題目：${question}`;
+      }
+
+      // 控制填答區顯示
+      const ansSection = document.getElementById('answer-section');
+      const waitMsg = document.getElementById('wait-message');
+      
+      if (status === 'playing') {
+        // 如果玩家還沒填答，顯示輸入框
+        if (!answers[playerName]) {
+          ansSection.classList.remove('hidden');
+          waitMsg.classList.add('hidden');
+        } else {
+          ansSection.classList.add('hidden');
+          waitMsg.classList.remove('hidden');
+          waitMsg.innerText = "已送出！等待其他玩家與開牌...";
+        }
+      } else {
+        ansSection.classList.add('hidden');
+        waitMsg.classList.add('hidden');
+      }
+
+      // 更新卡片區塊
+      renderCards(answers, status);
+      
+      // 同步 3D 翻牌動畫：當狀態切換為 revealed 時觸發
+      if (status === 'revealed' && localStatus !== 'revealed') {
+        setTimeout(() => {
+          document.querySelectorAll('.flip-card').forEach(card => {
+            card.classList.add('revealed');
+          });
+        }, 100); // 確保 DOM 已更新
+      }
+      
+      localStatus = status;
+      localAnswers = answers;
+    }
+
+    // 渲染玩家卡片
+    function renderCards(answers, status) {
+      const container = document.getElementById('cards-container');
+      const playerNames = Object.keys(answers);
+      
+      // 如果答案數量沒變且狀態沒變，不重新渲染以防動畫中斷
+      if (JSON.stringify(answers) === JSON.stringify(localAnswers) && status === localStatus) {
+        return; 
+      }
+
+      container.innerHTML = "";
+      playerNames.forEach(name => {
+        const ans = answers[name];
+        // 如果已開牌就直接加上 revealed class (針對中途加入或重整的玩家)
+        const revealedClass = (status === 'revealed') ? 'revealed' : '';
+        
+        const cardHTML = `
+          <div class="flip-card ${revealedClass}">
+            <div class="flip-card-inner">
+              <div class="flip-card-front">
+                ${name} 已準備
+              </div>
+              <div class="flip-card-back flex-col">
+                <span class="text-sm font-normal mb-1">${name} 的答案</span>
+                <span>${ans}</span>
+              </div>
+            </div>
+          </div>
+        `;
+        container.innerHTML += cardHTML;
+      });
+    }
+
+    // --- 玩家發送資料 (POST) ---[cite: 1]
+    async function postDataToGAS(payload) {
+      try {
+        // GAS doPost 接收 JSON 字串，使用 text/plain 可避免預檢請求 (CORS preflight) 錯誤
+        await fetch(GAS_API_URL, {
+          method: "POST",
+          body: JSON.stringify(payload),
+          headers: { "Content-Type": "text/plain;charset=utf-8" }
+        });
+        fetchGameState(); // 送出後立即刷新一次畫面
+      } catch (error) {
+        console.error("發送資料失敗:", error);
+      }
+    }
+
+    function submitAnswer() {
+      const ansInput = document.getElementById('player-answer');
+      const ans = ansInput.value.trim();
+      
+      if (!ans) return alert("請輸入答案！");
+      
+      const payload = {
+        room: currentRoom,
+        action: "submit_answer",
+        playerName: playerName,
+        answer: ans
+      };
+      
+      // 禁用按鈕避免重複發送
+      document.getElementById('submit-btn').disabled = true;
+      document.getElementById('submit-btn').innerText = "傳送中...";
+      
+      postDataToGAS(payload).then(() => {
+        ansInput.value = "";
+        document.getElementById('submit-btn').disabled = false;
+        document.getElementById('submit-btn').innerText = "送出答案";
+      });
+    }
+
+    // --- 房主操作 ---[cite: 1]
+    function hostAction(actionType) {
+      if (!currentRoom) return alert("請先從主畫面加入房間後，再進行房主操作！");
+      
+      const payload = { room: currentRoom, action: actionType };
+      
+      if (actionType === 'set_question') {
+        const q = document.getElementById('host-question').value.trim();
+        if (!q) return alert("請輸入題目！");
+        payload.question = q;
+      }
+      
+      postDataToGAS(payload);
+    }
+  </script>
+</body>
+</html>
